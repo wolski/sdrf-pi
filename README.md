@@ -7,7 +7,10 @@ Run bigbio's [sdrf-skills](https://github.com/bigbio/sdrf-skills) with the [pi](
 - `stage`: hard-links a dataset's deposited result files into the run's inputs, leaving out every SDRF file
 - `annotate`: one container per dataset and model runs `sdrf-annotate` unattended, with the review handed to an external reviewer
 - `review`: a second model runs `sdrf-adversarial-review` on that annotation in a fresh container
-- `reference` and `compare`: fetch the curated SDRF from bigbio/sdrf-annotated-datasets on the host and compare rows and columns
+- `repair`: after a FAIL, the annotator gets a copy of its work folder and the review report, and fixes or rebuts each blocker and important finding (`repair_annotators` in the config)
+- `rereview`: the reviewer model reviews the repaired SDRF in a fresh container, without the rebuttals
+- `outcome`: `pass`, `pass_after_repair`, `conflict` or `incomplete`; a conflict record (`outcome/<annotator>/<accession>.json`) lists both reviews' findings and the repair's actions for a judge
+- `reference` and `compare`: fetch the curated SDRF from bigbio/sdrf-annotated-datasets on the host and compare rows and columns, for the annotation and for the repair
 - `summary`: one row per dataset and annotating model
 
 Containers:

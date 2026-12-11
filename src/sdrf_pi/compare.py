@@ -147,9 +147,10 @@ def fetch_reference(settings: Settings, accession: str) -> list[Path]:
     return paths
 
 
-def compare_job(settings: Settings, model_key: str, accession: str) -> dict:
-    """Compare one annotation with its reference and write the comparison file."""
-    produced = settings.annotate_dir(model_key, accession) / "work" / f"{accession}.sdrf.tsv"
+def compare_job(settings: Settings, stage: str, model_key: str, accession: str) -> dict:
+    """Compare one annotation (``stage`` annotate) or repair (``stage`` repair) with its reference."""
+    job = {"annotate": settings.annotate_dir, "repair": settings.repair_dir}[stage](model_key, accession)
+    produced = job / "work" / f"{accession}.sdrf.tsv"
     references = sorted(settings.reference_dir(accession).glob("*.sdrf.tsv"))
     if not produced.is_file():
         result: dict = {"status": "no_artifact"}
@@ -157,7 +158,7 @@ def compare_job(settings: Settings, model_key: str, accession: str) -> dict:
         result = {"status": "no_reference"}
     else:
         result = {"status": "compared", **compare(read_sdrf(references), read_sdrf([produced]))}
-    path = settings.compare_file(model_key, accession)
+    path = settings.compare_file(stage, model_key, accession)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, indent=2) + "\n")
     return result
@@ -168,10 +169,12 @@ def _json(path: Path) -> dict:
 
 
 def summary(settings: Settings) -> Path:
-    """Write one row per annotating model and dataset: run, review verdict and agreement."""
+    """Write one row per annotating model and dataset: run, reviews, repair, outcome and agreement."""
     columns = [
         "accession", "annotator", "status", "seconds", "sdrf", "leak_calls", "reviewer", "review_status",
         "verdict", "reference_rows", "produced_rows", "matched_rows", "columns_missing", "characteristics_mean",
+        "repair_status", "repair_leak_calls", "fixed", "rebutted", "second_verdict", "outcome",
+        "characteristics_mean_repaired",
     ]  # fmt: skip
     path = settings.run_dir / "summary.tsv"
     with open(path, "w", newline="") as handle:
@@ -185,12 +188,21 @@ def summary(settings: Settings) -> Path:
                 review_dir = settings.review_dir(model_key, accession)
                 review = _json(review_dir / "result.json")
                 report = _json(review_dir / "work" / f"{accession}.review.json")
-                comparison = _json(settings.compare_file(model_key, accession))
+                comparison = _json(settings.compare_file("annotate", model_key, accession))
+                outcome = _json(settings.outcome_file(model_key, accession))
+                repair_dir = settings.repair_dir(model_key, accession)
+                actions = [entry.get("action") for entry in outcome.get("repair", {}).get("actions", [])]
+                repaired = _json(settings.compare_file("repair", model_key, accession))
                 writer.writerow([
                     accession, model_key, run.get("status"), run.get("seconds"), run.get("artifact_present"),
                     leaks, review.get("model_key"), review.get("status"), report.get("verdict"),
                     comparison.get("reference_rows"), comparison.get("produced_rows"),
                     comparison.get("matched_rows"), len(comparison.get("columns_missing", [])),
                     comparison.get("characteristics_mean"),
+                    outcome.get("repair", {}).get("status"),
+                    len(leak_calls(repair_dir / "pi.jsonl")) if outcome else None,
+                    actions.count("fixed") if outcome else None, actions.count("rebutted") if outcome else None,
+                    outcome.get("second_review", {}).get("verdict"), outcome.get("status"),
+                    repaired.get("characteristics_mean"),
                 ])  # fmt: skip
     return path

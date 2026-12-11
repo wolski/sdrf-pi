@@ -70,14 +70,27 @@ class Settings:
     def review_dir(self, annotator: str, accession: str) -> Path:
         return self.run_dir / "review" / annotator / accession
 
+    def repair_dir(self, annotator: str, accession: str) -> Path:
+        return self.run_dir / "repair" / annotator / accession
+
+    def rereview_dir(self, annotator: str, accession: str) -> Path:
+        return self.run_dir / "rereview" / annotator / accession
+
+    def outcome_file(self, annotator: str, accession: str) -> Path:
+        return self.run_dir / "outcome" / annotator / f"{accession}.json"
+
     def reference_dir(self, accession: str) -> Path:
         return self.run_root / "reference" / accession
 
-    def compare_file(self, model_key: str, accession: str) -> Path:
-        return self.run_dir / "compare" / model_key / f"{accession}.json"
+    def compare_file(self, stage: str, model_key: str, accession: str) -> Path:
+        return self.run_dir / "compare" / stage / model_key / f"{accession}.json"
 
     def pi_model(self, model_key: str) -> str:
         return self.config["models"][model_key]["model"]
 
     def reviewer_of(self, annotator: str) -> str:
         return self.config["reviewer_of"][annotator]
+
+    @property
+    def repair_annotators(self) -> list[str]:
+        return self.config.get("repair_annotators", [])

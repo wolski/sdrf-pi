@@ -30,6 +30,12 @@ reviewer_of:
   qwen: deepseek
   deepseek: qwen
 
+# Annotators whose failed annotations get one repair round: the annotator fixes or rebuts each
+# blocker and important finding, its reviewer reviews again in a fresh context, and every
+# disagreement left is a conflict for a judge (outcome/<annotator>/<accession>.json).
+repair_annotators:
+  - qwen
+
 # The reference SDRFs live on GitHub; containers resolve these hosts to 127.0.0.1 so an
 # annotator cannot fetch the answer it is compared against.
 block_hosts:

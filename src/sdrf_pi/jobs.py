@@ -1,4 +1,4 @@
-"""Image build, input staging, and one container per annotation or review."""
+"""Image build, input staging, and one container per annotation, review or repair."""
 
 import json
 import os
@@ -85,15 +85,22 @@ def run_job(
     skill: str,
     mounts: list[tuple[Path, str]],
     artifact: str,
+    seed: Path | None = None,
 ) -> dict:
     """Run pi once in a fresh container and write ``result.json`` into the job folder.
 
-    A failed or timed-out run is a result, not an error: the workflow goes on with the next job.
+    ``seed`` is copied in as the starting ``work`` folder. A failed or timed-out run is a
+    result, not an error: the workflow goes on with the next job.
     """
     if job.exists():
         shutil.rmtree(job)
-    for sub in ("work", "home", "pi-agent", "sessions"):
-        (job / sub).mkdir(parents=True)
+    job.mkdir(parents=True)
+    if seed is None:
+        (job / "work").mkdir()
+    else:
+        shutil.copytree(seed, job / "work", symlinks=True)
+    for sub in ("home", "pi-agent", "sessions"):
+        (job / sub).mkdir()
     shutil.copy(settings.models_json, job / "pi-agent" / "models.json")
     (job / "pi-agent" / "settings.json").write_text(json.dumps({"quietStartup": True}))
     (job / "request.txt").write_text(request)
@@ -145,16 +152,26 @@ def annotate(settings: Settings, model_key: str, accession: str) -> dict:
     )
 
 
-def review(settings: Settings, annotator: str, accession: str) -> dict:
-    """Review one annotation with the annotator's reviewer model."""
-    job = settings.review_dir(annotator, accession)
-    produced = settings.annotate_dir(annotator, accession) / "work"
+def skip(job: Path, status: str, model_key: str) -> dict:
+    """Write the ``result.json`` of a job that needs no container, and return it."""
+    if job.exists():
+        shutil.rmtree(job)
+    job.mkdir(parents=True)
+    result = {"status": status, "model_key": model_key, "artifact_present": False}
+    (job / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+    return result
+
+
+def review_verdict(review_job: Path, accession: str) -> str | None:
+    """Return the verdict of a review job's report, or None when it wrote none."""
+    report = review_job / "work" / f"{accession}.review.json"
+    return json.loads(report.read_text()).get("verdict") if report.is_file() else None
+
+
+def _review(settings: Settings, job: Path, produced: Path, annotator: str, accession: str) -> dict:
     reviewer = settings.reviewer_of(annotator)
     if not (produced / f"{accession}.sdrf.tsv").is_file():
-        job.mkdir(parents=True, exist_ok=True)
-        result = {"status": "no_artifact", "model_key": reviewer, "artifact_present": False}
-        (job / "result.json").write_text(json.dumps(result, indent=2) + "\n")
-        return result
+        return skip(job, "no_artifact", reviewer)
     return run_job(
         settings,
         job,
@@ -164,3 +181,39 @@ def review(settings: Settings, annotator: str, accession: str) -> dict:
         [(produced, "/artifact"), (settings.inputs_dir(accession), f"/data/{accession}")],
         f"{accession}.review.json",
     )
+
+
+def review(settings: Settings, annotator: str, accession: str) -> dict:
+    """Review one annotation with the annotator's reviewer model."""
+    produced = settings.annotate_dir(annotator, accession) / "work"
+    return _review(settings, settings.review_dir(annotator, accession), produced, annotator, accession)
+
+
+def repair(settings: Settings, annotator: str, accession: str) -> dict:
+    """After a FAIL, let the annotator fix or rebut each finding, starting from its own work folder."""
+    job = settings.repair_dir(annotator, accession)
+    review_job = settings.review_dir(annotator, accession)
+    if review_verdict(review_job, accession) != "FAIL":
+        return skip(job, "not_needed", annotator)
+    return run_job(
+        settings,
+        job,
+        annotator,
+        prompts.repair(accession),
+        "sdrf-annotate",
+        [
+            (settings.inputs_dir(accession), f"/data/{accession}"),
+            (review_job / "work" / f"{accession}.review.json", f"/review/{accession}.review.json"),
+        ],
+        f"{accession}.sdrf.tsv",
+        seed=settings.annotate_dir(annotator, accession) / "work",
+    )
+
+
+def rereview(settings: Settings, annotator: str, accession: str) -> dict:
+    """Review a repaired annotation in a fresh context; the reviewer does not see the rebuttals."""
+    job = settings.rereview_dir(annotator, accession)
+    repaired = settings.repair_dir(annotator, accession)
+    if json.loads((repaired / "result.json").read_text())["status"] == "not_needed":
+        return skip(job, "not_needed", settings.reviewer_of(annotator))
+    return _review(settings, job, repaired / "work", annotator, accession)
