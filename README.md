@@ -34,6 +34,17 @@ uv run sdrf-pi build
 | `SDRF_PI_MODELS_JSON` | pi provider file naming the model endpoints |
 | `SDRF_PI_IMAGE` | image tag, default `sdrf-pi:latest` |
 
+The runner itself uses uv and the Docker client on the host, and both write to `$HOME` by default. To keep every file under the run root, set:
+
+```bash
+export UV_CACHE_DIR=$SDRF_PI_RUN_ROOT/uv/cache
+export UV_PYTHON_INSTALL_DIR=$SDRF_PI_RUN_ROOT/uv/python
+export UV_PYTHON_BIN_DIR=$SDRF_PI_RUN_ROOT/uv/bin
+export UV_PROJECT_ENVIRONMENT=$SDRF_PI_RUN_ROOT/uv/venv
+export UV_NO_MODIFY_PATH=1
+export DOCKER_CONFIG=$SDRF_PI_RUN_ROOT/docker
+```
+
 A provider file for two local servers:
 
 ```json
