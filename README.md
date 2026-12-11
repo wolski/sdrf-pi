@@ -43,6 +43,9 @@ export UV_PYTHON_BIN_DIR=$SDRF_PI_RUN_ROOT/uv/bin
 export UV_PROJECT_ENVIRONMENT=$SDRF_PI_RUN_ROOT/uv/venv
 export UV_NO_MODIFY_PATH=1
 export DOCKER_CONFIG=$SDRF_PI_RUN_ROOT/docker
+export XDG_CACHE_HOME=$SDRF_PI_RUN_ROOT/xdg/cache
+export XDG_DATA_HOME=$SDRF_PI_RUN_ROOT/xdg/data
+export XDG_STATE_HOME=$SDRF_PI_RUN_ROOT/xdg/state
 ```
 
 A provider file for two local servers:
