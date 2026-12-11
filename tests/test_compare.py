@@ -1,6 +1,26 @@
 from pathlib import Path
 
-from sdrf_pi.compare import compare, read_sdrf, values_match
+import json
+
+from sdrf_pi.compare import compare, leak_calls, read_sdrf, values_match
+
+
+def test_leak_calls_count_lookups_not_mentions(tmp_path):
+    events = [
+        {"type": "message_start", "text": "do not run sdrf-tools curated"},
+        {"type": "tool_execution_start", "toolName": "read", "args": {"path": "/opt/skills/SKILL.md"}},
+        {"type": "tool_execution_start", "toolName": "write", "args": {"content": "https://github.com/x/sdrf"}},
+        {"type": "tool_execution_start", "toolName": "bash", "args": {"command": "sdrf-tools curated PXD1"}},
+        {
+            "type": "tool_execution_start",
+            "toolName": "bash",
+            "args": {"command": "curl -s https://raw.githubusercontent.com/a/b"},
+        },
+        {"type": "tool_execution_start", "toolName": "bash", "args": {"command": "curl https://www.ebi.ac.uk/pride/x"}},
+    ]
+    log = tmp_path / "pi.jsonl"
+    log.write_text("\n".join(json.dumps(event) for event in events) + "\n")
+    assert leak_calls(log) == ["sdrf-tools curated", "https://raw.githubusercontent.com/a/b"]
 
 
 def write(path: Path, rows: list[list[str]]) -> Path:

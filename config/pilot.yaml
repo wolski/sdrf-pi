@@ -41,5 +41,6 @@ block_hosts:
 # Reference SDRFs for the comparison, fetched on the host.
 reference_repository: bigbio/sdrf-annotated-datasets
 
-# Minutes after which a container is stopped and the job counted as timed out.
-timeout_min: 60
+# Minutes after which a container is stopped and the job counted as timed out. Qwen took
+# 35 minutes for the 6-sample PXD020794 in the first end-to-end run.
+timeout_min: 90

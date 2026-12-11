@@ -17,8 +17,6 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 # Files an annotator must not see in the staged inputs: deposited or community SDRFs.
 SDRF_NAME = re.compile(r"sdrf", re.IGNORECASE)
-# Log lines that show an attempt to read an existing SDRF of the dataset.
-LEAK_PATTERN = re.compile(r"sdrf-annotated-datasets|proteomics-sample-metadata|community_annotated|sdrf-tools curated")
 
 
 def build(settings: Settings, commit: str) -> None:
@@ -120,7 +118,6 @@ def run_job(
         except subprocess.TimeoutExpired:
             subprocess.run(["docker", "kill", container], capture_output=True)
             status, exit_code = "timeout", None
-    log = (job / "pi.jsonl").read_text(errors="replace")
     result = {
         "status": status,
         "exit_code": exit_code,
@@ -130,7 +127,6 @@ def run_job(
         "image": settings.image,
         "artifact": artifact,
         "artifact_present": (job / "work" / artifact).is_file(),
-        "leak_hits": len(LEAK_PATTERN.findall(log)),
     }
     (job / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     return result

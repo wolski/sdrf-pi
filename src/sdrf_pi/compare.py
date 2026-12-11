@@ -16,8 +16,37 @@ from sdrf_pi.settings import Settings
 
 FILE_COLUMN = "comment[data file]"
 LABEL_COLUMN = "comment[label]"
+URL = re.compile(r"(?:https?|ftp)://[^\s\"'\\)]+")
 
 type Row = dict[str, list[str]]
+
+
+def leak_calls(log: Path) -> list[str]:
+    """Return the tool calls in a pi event log that reach for an existing SDRF.
+
+    Counted: ``sdrf-tools curated`` and any URL containing ``github`` or ``sdrf``. Only tool
+    calls are read, because the request and the skill text name the same things. File writes
+    are skipped: a manifest may record that the community SDRF was not consulted.
+    """
+    calls = []
+    if not log.is_file():
+        return calls
+    for line in log.read_text(errors="replace").splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if (
+            not isinstance(event, dict)
+            or event.get("type") != "tool_execution_start"
+            or event.get("toolName") == "write"
+        ):
+            continue
+        arguments = json.dumps(event.get("args", {}))
+        urls = [url for url in URL.findall(arguments) if re.search(r"github|sdrf", url, re.IGNORECASE)]
+        if "sdrf-tools curated" in arguments or urls:
+            calls.append(urls[0] if urls else "sdrf-tools curated")
+    return calls
 
 
 def normalise_header(name: str) -> str:
@@ -141,7 +170,7 @@ def _json(path: Path) -> dict:
 def summary(settings: Settings) -> Path:
     """Write one row per annotating model and dataset: run, review verdict and agreement."""
     columns = [
-        "accession", "annotator", "status", "seconds", "sdrf", "leak_hits", "reviewer", "review_status",
+        "accession", "annotator", "status", "seconds", "sdrf", "leak_calls", "reviewer", "review_status",
         "verdict", "reference_rows", "produced_rows", "matched_rows", "columns_missing", "characteristics_mean",
     ]  # fmt: skip
     path = settings.run_dir / "summary.tsv"
@@ -150,14 +179,16 @@ def summary(settings: Settings) -> Path:
         writer.writerow(columns)
         for accession in settings.config["datasets"]:
             for model_key in settings.config["models"]:
-                run = _json(settings.annotate_dir(model_key, accession) / "result.json")
+                annotate_dir = settings.annotate_dir(model_key, accession)
+                run = _json(annotate_dir / "result.json")
+                leaks = len(leak_calls(annotate_dir / "pi.jsonl"))
                 review_dir = settings.review_dir(model_key, accession)
                 review = _json(review_dir / "result.json")
                 report = _json(review_dir / "work" / f"{accession}.review.json")
                 comparison = _json(settings.compare_file(model_key, accession))
                 writer.writerow([
                     accession, model_key, run.get("status"), run.get("seconds"), run.get("artifact_present"),
-                    run.get("leak_hits"), review.get("model_key"), review.get("status"), report.get("verdict"),
+                    leaks, review.get("model_key"), review.get("status"), report.get("verdict"),
                     comparison.get("reference_rows"), comparison.get("produced_rows"),
                     comparison.get("matched_rows"), len(comparison.get("columns_missing", [])),
                     comparison.get("characteristics_mean"),
