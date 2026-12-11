@@ -1,6 +1,5 @@
-from pathlib import Path
-
 import json
+from pathlib import Path
 
 from sdrf_pi.compare import compare, leak_calls, read_sdrf, values_match
 
