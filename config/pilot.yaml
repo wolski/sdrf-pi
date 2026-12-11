@@ -1,0 +1,45 @@
+# Pilot: 10 plasma datasets with a curated SDRF in bigbio/sdrf-annotated-datasets, spread over
+# quantification tool, acquisition mode, labelling and study size. Both models annotate every
+# dataset; the other model reviews each annotation.
+run_name: pilot
+
+datasets:
+  - PXD020794  # 6 samples, DDA label-free, Proteome Discoverer
+  - PXD011314  # 17, DDA label-free, MaxQuant
+  - PXD028152  # 23 samples in 63 files, DDA fractionated, mzIdentML
+  - PXD073010  # 65, DIA, DIA-NN and Spectronaut
+  - PXD058813  # 99, DIA timsTOF, Spectronaut
+  - PXD060437  # 130, DDA, Proteome Discoverer and mzIdentML
+  - PXD063673  # 134, DIA timsTOF, DIA-NN
+  - PXD018304  # 202, DDA isotope labelling, MaxQuant
+  - PXD033744  # 303, DDA label-free, MaxQuant
+  - PXD046550  # 403, DIA, DIA-NN
+
+# Model key -> pi model ("provider/id" from the pi provider file) and the Snakemake resource
+# that limits concurrent jobs on its endpoint.
+models:
+  qwen:
+    model: local-qwen/Qwen/Qwen4-35B-A3B-FP8
+    endpoint: qwen
+  deepseek:
+    model: local-deepseek/DeepSeek-V4-Flash-DSpark
+    endpoint: deepseek
+
+# Annotating model -> reviewing model.
+reviewer_of:
+  qwen: deepseek
+  deepseek: qwen
+
+# The reference SDRFs live on GitHub; containers resolve these hosts to 127.0.0.1 so an
+# annotator cannot fetch the answer it is compared against.
+block_hosts:
+  - github.com
+  - api.github.com
+  - raw.githubusercontent.com
+  - codeload.github.com
+
+# Reference SDRFs for the comparison, fetched on the host.
+reference_repository: bigbio/sdrf-annotated-datasets
+
+# Minutes after which a container is stopped and the job counted as timed out.
+timeout_min: 60

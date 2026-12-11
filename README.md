@@ -1,0 +1,66 @@
+# sdrf-pi
+
+Run bigbio's [sdrf-skills](https://github.com/bigbio/sdrf-skills) with the [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) coding agent against local, OpenAI-compatible model servers. Every annotation and every review runs in its own Docker container that sees only the folders it needs.
+
+## How a run works
+
+- `stage`: hard-links a dataset's deposited result files into the run's inputs, leaving out every SDRF file
+- `annotate`: one container per dataset and model runs `sdrf-annotate` unattended, with the review handed to an external reviewer
+- `review`: a second model runs `sdrf-adversarial-review` on that annotation in a fresh container
+- `reference` and `compare`: fetch the curated SDRF from bigbio/sdrf-annotated-datasets on the host and compare rows and columns
+- `summary`: one row per dataset and annotating model
+
+Containers:
+
+- Writable: the job's own folder only, mounted at `/job`
+- Read-only: the staged inputs at `/data/<accession>`, the annotation at `/artifact` for reviews
+- Blocked: the GitHub hosts in `block_hosts` resolve to 127.0.0.1, so an annotator cannot fetch the curated SDRF it is compared against
+- No git credentials; contributing an SDRF is a separate, manual step
+
+## Image
+
+`Dockerfile` adds Node 22, pi 1.8.0, `ripgrep`, `fd`, `duckdb`, `miller`, `sqlite3`, `xmllint`, `7zip`, `uv` and Python `polars`, `pyarrow`, `openpyxl` to bigbio's sdrf-skills image. bigbio publishes that image for amd64 only, so `sdrf-pi build` builds it natively from a pinned commit first:
+
+```bash
+uv run sdrf-pi build
+```
+
+## Environment
+
+| Variable | Meaning |
+| --- | --- |
+| `SDRF_PI_RUN_ROOT` | read-write folder for inputs, runs, references and builds |
+| `SDRF_PI_DATA_ROOTS` | colon-separated folders with one `<accession>/` folder per dataset; same file system as the run root |
+| `SDRF_PI_MODELS_JSON` | pi provider file naming the model endpoints |
+| `SDRF_PI_IMAGE` | image tag, default `sdrf-pi:latest` |
+
+A provider file for two local servers:
+
+```json
+{
+  "providers": {
+    "local-qwen": {
+      "name": "Local Qwen",
+      "baseUrl": "http://gpu-host.example.org:8002/v1",
+      "api": "openai-completions",
+      "apiKey": "none",
+      "models": [{"id": "Qwen/Qwen4-35B-A3B-FP8", "name": "qwen4", "contextWindow": 1048576}]
+    }
+  }
+}
+```
+
+## Running the pilot
+
+```bash
+uv sync
+uv run snakemake -s workflow.smk -j 4 --resources qwen=1 deepseek=1
+```
+
+[config/pilot.yaml](config/pilot.yaml) lists the datasets, the models, which model reviews which, the blocked hosts and the timeout. Results land under `$SDRF_PI_RUN_ROOT/runs/<run_name>/`; each job folder keeps the request, the pi event log, the pi session and `result.json`.
+
+## Checks
+
+```bash
+make check
+```
