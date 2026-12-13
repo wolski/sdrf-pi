@@ -12,7 +12,7 @@ import re
 import urllib.request
 from pathlib import Path, PurePosixPath
 
-from sdrf_pi.settings import Settings
+from sdrf_pi.settings import SdrfPiError, Settings
 
 FILE_COLUMN = "comment[data file]"
 LABEL_COLUMN = "comment[label]"
@@ -130,7 +130,9 @@ def compare(reference: list[Row], produced: list[Row]) -> dict:
 
 def fetch_reference(settings: Settings, accession: str) -> list[Path]:
     """Download the curated SDRF files of a dataset from the reference repository."""
-    repository = settings.config["reference_repository"]
+    repository = settings.reference_repository
+    if not repository:
+        raise SdrfPiError("reference_repository is not configured for this run")
     url = f"https://api.github.com/repos/{repository}/contents/datasets/{accession}"
     with urllib.request.urlopen(url, timeout=60) as response:
         listing = json.load(response)
@@ -177,27 +179,29 @@ def summary(settings: Settings) -> Path:
         "characteristics_mean_repaired",
     ]  # fmt: skip
     path = settings.run_dir / "summary.tsv"
+    has_reference = bool(settings.reference_repository)
     with open(path, "w", newline="") as handle:
         writer = csv.writer(handle, delimiter="\t")
         writer.writerow(columns)
         for accession in settings.config["datasets"]:
-            for model_key in settings.config["models"]:
+            for model_key in settings.annotators:
                 annotate_dir = settings.annotate_dir(model_key, accession)
                 run = _json(annotate_dir / "result.json")
                 leaks = len(leak_calls(annotate_dir / "pi.jsonl"))
                 review_dir = settings.review_dir(model_key, accession)
                 review = _json(review_dir / "result.json")
                 report = _json(review_dir / "work" / f"{accession}.review.json")
-                comparison = _json(settings.compare_file("annotate", model_key, accession))
+                comparison = _json(settings.compare_file("annotate", model_key, accession)) if has_reference else {}
                 outcome = _json(settings.outcome_file(model_key, accession))
                 repair_dir = settings.repair_dir(model_key, accession)
                 actions = [entry.get("action") for entry in outcome.get("repair", {}).get("actions", [])]
-                repaired = _json(settings.compare_file("repair", model_key, accession))
+                repaired = _json(settings.compare_file("repair", model_key, accession)) if has_reference else {}
                 writer.writerow([
                     accession, model_key, run.get("status"), run.get("seconds"), run.get("artifact_present"),
                     leaks, review.get("model_key"), review.get("status"), report.get("verdict"),
                     comparison.get("reference_rows"), comparison.get("produced_rows"),
-                    comparison.get("matched_rows"), len(comparison.get("columns_missing", [])),
+                    comparison.get("matched_rows"),
+                    len(comparison.get("columns_missing", [])) if has_reference else None,
                     comparison.get("characteristics_mean"),
                     outcome.get("repair", {}).get("status"),
                     len(leak_calls(repair_dir / "pi.jsonl")) if outcome else None,

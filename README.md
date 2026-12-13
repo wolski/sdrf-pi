@@ -10,7 +10,7 @@ Run bigbio's [sdrf-skills](https://github.com/bigbio/sdrf-skills) with the [pi](
 - `repair`: after a FAIL, the annotator gets a copy of its work folder and the review report, and fixes or rebuts each blocker and important finding (`repair_annotators` in the config)
 - `rereview`: the reviewer model reviews the repaired SDRF in a fresh container, without the rebuttals
 - `outcome`: `pass`, `pass_after_repair`, `conflict` or `incomplete`; a conflict record (`outcome/<annotator>/<accession>.json`) lists both reviews' findings and the repair's actions for a judge
-- `reference` and `compare`: fetch the curated SDRF from bigbio/sdrf-annotated-datasets on the host and compare rows and columns, for the annotation and for the repair
+- `reference` and `compare`: when `reference_repository` is set, fetch the curated SDRF on the host and compare rows and columns for the annotation and for the repair
 - `summary`: one row per dataset and annotating model
 
 Containers:
@@ -67,7 +67,7 @@ A provider file for two local servers:
 }
 ```
 
-## Running the pilot
+## Running
 
 ```bash
 uv sync
@@ -75,6 +75,14 @@ uv run snakemake -s workflow.smk -j 4 --resources qwen=1 deepseek=1
 ```
 
 [config/pilot.yaml](config/pilot.yaml) lists the datasets, the models, which model reviews which, the blocked hosts and the timeout. Results land under `$SDRF_PI_RUN_ROOT/runs/<run_name>/`; each job folder keeps the request, the pi event log, the pi session and `result.json`.
+
+To run the 152 PRIDE plasma datasets in [config/full.yaml](config/full.yaml):
+
+```bash
+uv run snakemake -s workflow.smk --configfile config/full.yaml -j 4 --resources qwen=1 deepseek=1
+```
+
+Use a single run YAML file. `annotators` selects which models create annotations and defaults to every model in `models`. The full run uses Qwen to annotate and repair, with DeepSeek reviewing both stages. It omits `reference_repository`, so the summary leaves the comparison columns blank.
 
 ## Checks
 

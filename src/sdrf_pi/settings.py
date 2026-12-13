@@ -92,5 +92,13 @@ class Settings:
         return self.config["reviewer_of"][annotator]
 
     @property
+    def annotators(self) -> list[str]:
+        return list(self.config.get("annotators", self.config["models"]))
+
+    @property
+    def reference_repository(self) -> str | None:
+        return self.config.get("reference_repository")
+
+    @property
     def repair_annotators(self) -> list[str]:
         return self.config.get("repair_annotators", [])

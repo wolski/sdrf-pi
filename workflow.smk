@@ -1,18 +1,29 @@
 # One container per annotation and per review; see README.md for the environment variables.
 #   uv run snakemake -s workflow.smk -j 4 --resources qwen=1 deepseek=1
 # A failed or timed-out agent run still writes result.json, so the workflow goes on.
-import os
+from pathlib import Path
+
+from snakemake.exceptions import WorkflowError
+
+from sdrf_pi.settings import Settings
 
 
-configfile: "config/pilot.yaml"
+if not workflow.configfiles:
+    configfile: "config/pilot.yaml"
 
+if len(workflow.configfiles) != 1:
+    raise WorkflowError("Pass one complete run YAML file with --configfile.")
 
-ROOT = os.environ["SDRF_PI_RUN_ROOT"]
-RUN = f"{ROOT}/runs/{config['run_name']}"
-CONFIG = workflow.configfiles[0]
-MODELS = list(config["models"])
+CONFIG = Path(workflow.configfiles[0])
+SETTINGS = Settings.load(CONFIG)
+if config != SETTINGS.config:
+    raise WorkflowError("Set run options in the YAML file so the workflow and sdrf-pi use the same settings.")
+
+ROOT = SETTINGS.run_root
+RUN = SETTINGS.run_dir
+ANNOTATORS = SETTINGS.annotators
 DATASETS = config["datasets"]
-REPAIR = config.get("repair_annotators", [])
+REPAIR = SETTINGS.repair_annotators
 
 
 def slots(model_key, endpoint):
@@ -22,8 +33,8 @@ def slots(model_key, endpoint):
 
 wildcard_constraints:
     accession=r"[A-Z]{3}\d+",
-    model="|".join(MODELS),
-    annotator="|".join(MODELS),
+    model="|".join(ANNOTATORS),
+    annotator="|".join(ANNOTATORS),
     stage="annotate|repair",
 
 
@@ -36,7 +47,7 @@ rule stage:
     output:
         f"{ROOT}/inputs/{{accession}}/.staged",
     shell:
-        "sdrf-pi --config {CONFIG} stage {wildcards.accession}"
+        "sdrf-pi --config {CONFIG:q} stage {wildcards.accession}"
 
 
 rule annotate:
@@ -48,7 +59,7 @@ rule annotate:
         qwen=lambda wc: slots(wc.model, "qwen"),
         deepseek=lambda wc: slots(wc.model, "deepseek"),
     shell:
-        "sdrf-pi --config {CONFIG} annotate {wildcards.model} {wildcards.accession}"
+        "sdrf-pi --config {CONFIG:q} annotate {wildcards.model} {wildcards.accession}"
 
 
 rule review:
@@ -60,7 +71,7 @@ rule review:
         qwen=lambda wc: slots(config["reviewer_of"][wc.annotator], "qwen"),
         deepseek=lambda wc: slots(config["reviewer_of"][wc.annotator], "deepseek"),
     shell:
-        "sdrf-pi --config {CONFIG} review {wildcards.annotator} {wildcards.accession}"
+        "sdrf-pi --config {CONFIG:q} review {wildcards.annotator} {wildcards.accession}"
 
 
 # After a FAIL the annotator fixes or rebuts each finding; a job with nothing to do writes
@@ -74,7 +85,7 @@ rule repair:
         qwen=lambda wc: slots(wc.annotator, "qwen"),
         deepseek=lambda wc: slots(wc.annotator, "deepseek"),
     shell:
-        "sdrf-pi --config {CONFIG} repair {wildcards.annotator} {wildcards.accession}"
+        "sdrf-pi --config {CONFIG:q} repair {wildcards.annotator} {wildcards.accession}"
 
 
 rule rereview:
@@ -86,7 +97,7 @@ rule rereview:
         qwen=lambda wc: slots(config["reviewer_of"][wc.annotator], "qwen"),
         deepseek=lambda wc: slots(config["reviewer_of"][wc.annotator], "deepseek"),
     shell:
-        "sdrf-pi --config {CONFIG} rereview {wildcards.annotator} {wildcards.accession}"
+        "sdrf-pi --config {CONFIG:q} rereview {wildcards.annotator} {wildcards.accession}"
 
 
 # pass, pass_after_repair, conflict or incomplete; a conflict goes to a judge.
@@ -96,33 +107,38 @@ rule outcome:
     output:
         f"{RUN}/outcome/{{annotator}}/{{accession}}.json",
     shell:
-        "sdrf-pi --config {CONFIG} outcome {wildcards.annotator} {wildcards.accession}"
+        "sdrf-pi --config {CONFIG:q} outcome {wildcards.annotator} {wildcards.accession}"
 
 
-rule reference:
-    output:
-        f"{ROOT}/reference/{{accession}}/.fetched",
-    shell:
-        "sdrf-pi --config {CONFIG} reference {wildcards.accession}"
+if SETTINGS.reference_repository:
+    rule reference:
+        output:
+            f"{ROOT}/reference/{{accession}}/.fetched",
+        shell:
+            "sdrf-pi --config {CONFIG:q} reference {wildcards.accession}"
 
 
-rule compare:
-    input:
-        f"{RUN}/{{stage}}/{{model}}/{{accession}}/result.json",
-        f"{ROOT}/reference/{{accession}}/.fetched",
-    output:
-        f"{RUN}/compare/{{stage}}/{{model}}/{{accession}}.json",
-    shell:
-        "sdrf-pi --config {CONFIG} compare {wildcards.stage} {wildcards.model} {wildcards.accession}"
+    rule compare:
+        input:
+            f"{RUN}/{{stage}}/{{model}}/{{accession}}/result.json",
+            f"{ROOT}/reference/{{accession}}/.fetched",
+        output:
+            f"{RUN}/compare/{{stage}}/{{model}}/{{accession}}.json",
+        shell:
+            "sdrf-pi --config {CONFIG:q} compare {wildcards.stage} {wildcards.model} {wildcards.accession}"
 
 
 rule summary:
     input:
-        expand(f"{RUN}/compare/annotate/{{model}}/{{accession}}.json", model=MODELS, accession=DATASETS),
-        expand(f"{RUN}/review/{{annotator}}/{{accession}}/result.json", annotator=MODELS, accession=DATASETS),
-        expand(f"{RUN}/outcome/{{annotator}}/{{accession}}.json", annotator=REPAIR, accession=DATASETS),
-        expand(f"{RUN}/compare/repair/{{model}}/{{accession}}.json", model=REPAIR, accession=DATASETS),
+        reviews=expand(f"{RUN}/review/{{annotator}}/{{accession}}/result.json", annotator=ANNOTATORS, accession=DATASETS),
+        outcomes=expand(f"{RUN}/outcome/{{annotator}}/{{accession}}.json", annotator=REPAIR, accession=DATASETS),
+        comparisons=expand(
+            [f"{RUN}/compare/annotate/{{model}}/{{accession}}.json", f"{RUN}/compare/repair/{{repair}}/{{accession}}.json"],
+            model=ANNOTATORS,
+            repair=REPAIR,
+            accession=DATASETS,
+        ) if SETTINGS.reference_repository else [],
     output:
         f"{RUN}/summary.tsv",
     shell:
-        "sdrf-pi --config {CONFIG} summary"
+        "sdrf-pi --config {CONFIG:q} summary"

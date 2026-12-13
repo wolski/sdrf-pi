@@ -1,7 +1,9 @@
+import csv
 import json
 from pathlib import Path
 
-from sdrf_pi.compare import compare, leak_calls, read_sdrf, values_match
+from sdrf_pi.compare import compare, leak_calls, read_sdrf, summary, values_match
+from sdrf_pi.settings import Settings
 
 
 def test_leak_calls_count_lookups_not_mentions(tmp_path):
@@ -62,3 +64,26 @@ def test_repeated_columns_compare_as_sorted_values(tmp_path):
     )
     result = compare(read_sdrf([reference]), read_sdrf([produced]))
     assert result["agreement"]["comment[modification parameters]"] == 1.0
+
+
+def test_summary_respects_annotators_and_optional_reference(tmp_path, monkeypatch):
+    monkeypatch.setenv("SDRF_PI_RUN_ROOT", str(tmp_path))
+    config_path = tmp_path / "config.yaml"
+    config = {"run_name": "test", "datasets": ["PXD1"], "models": {"qwen": {}, "deepseek": {}}}
+    settings = Settings(config=config, config_path=config_path)
+    comparison = settings.compare_file("annotate", "qwen", "PXD1")
+    comparison.parent.mkdir(parents=True)
+    comparison.write_text(json.dumps({"reference_rows": 6, "columns_missing": ["characteristics[sex]"]}))
+
+    full = Settings(config={**config, "annotators": ["qwen"]}, config_path=config_path)
+    with summary(full).open(newline="") as handle:
+        (row,) = csv.DictReader(handle, delimiter="\t")
+    assert row["annotator"] == "qwen"
+    assert row["reference_rows"] == row["columns_missing"] == ""
+
+    pilot = Settings(config={**config, "reference_repository": "example/reference"}, config_path=config_path)
+    with summary(pilot).open(newline="") as handle:
+        qwen, deepseek = csv.DictReader(handle, delimiter="\t")
+    assert qwen["reference_rows"] == "6"
+    assert qwen["columns_missing"] == "1"
+    assert deepseek["annotator"] == "deepseek"
