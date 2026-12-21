@@ -1,0 +1,3 @@
+[submodule ".agents/sdrf-skills"]
+	path = .agents/sdrf-skills
+	url = https://github.com/bigbio/sdrf-skills.git

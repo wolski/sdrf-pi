@@ -5,7 +5,7 @@
 #
 # SDRF_SKILLS_IMAGE defaults to bigbio's published image (amd64 only). `sdrf-pi build`
 # builds that image natively from the same commit on other platforms and passes it here.
-ARG SDRF_SKILLS_IMAGE=ghcr.io/bigbio/sdrf-skills@sha256:dc661c9e0f628764a8bbe084ed8960c846d5df85be4c8b9e566aa52b421e08c5
+ARG SDRF_SKILLS_IMAGE=ghcr.io/bigbio/sdrf-skills@sha256:5d3043b5d7acc3d6f67897c7cd4b85a0008643969702aea504e0d96ad38d1e16
 ARG NODE_IMAGE=node:22-trixie-slim
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.14
 
@@ -50,6 +50,14 @@ ENV SDRF_UNATTENDED=1 \
     PI_OFFLINE=1
 
 RUN pi --version && sdrf-tools doctor && rg --version && fd --version && mlr --version && sqlite3 --version
+
+COPY src/sdrf_pi/evidence-review.md /opt/sdrf-skills/skills/sdrf-pi-evidence-review.md
+COPY --chmod=755 src/sdrf_pi/sdrf_checks.py /opt/sdrf-pi/sdrf_checks.py
+RUN printf '#!/bin/sh\nexec python /opt/sdrf-pi/sdrf_checks.py "$@"\n' > /usr/local/bin/sdrf-review-checks \
+    && chmod 755 /usr/local/bin/sdrf-review-checks
+COPY skills/sdrf-skills-local.patch /tmp/sdrf-skills-local.patch
+RUN git -C /opt/sdrf-skills apply /tmp/sdrf-skills-local.patch \
+    && rm /tmp/sdrf-skills-local.patch
 
 WORKDIR /job
 CMD ["pi", "--help"]

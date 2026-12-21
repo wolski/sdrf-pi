@@ -19,7 +19,7 @@ build-backend = "hatchling.build"
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["workflow.smk"]
+extend-exclude = ["workflow.smk", ".agents/sdrf-skills"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

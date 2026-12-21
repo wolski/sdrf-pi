@@ -12,7 +12,7 @@ from sdrf_pi import prompts
 from sdrf_pi.settings import SdrfPiError, Settings
 
 BIGBIO_REPOSITORY = "https://github.com/bigbio/sdrf-skills"
-BIGBIO_COMMIT = "0dac9ea6c4e9676975cc3f80b795523413008477"
+BIGBIO_COMMIT = "24250285a6b904071895302b7c6862d4150d5174"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 # Files an annotator must not see in the staged inputs: deposited or community SDRFs.

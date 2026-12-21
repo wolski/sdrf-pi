@@ -2,6 +2,22 @@
 
 Run bigbio's [sdrf-skills](https://github.com/bigbio/sdrf-skills) with the [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) coding agent against local, OpenAI-compatible model servers. Every annotation and every review runs in its own Docker container that sees only the folders it needs.
 
+## Codex skills
+
+Initialize the project-local skill bundle after cloning. Codex discovers the four linked skills in `.agents/skills` from this checkout, and [AGENTS.md](AGENTS.md) identifies the review and contribution workflows.
+
+```bash
+git submodule update --init --recursive .agents/sdrf-skills
+```
+
+To verify the local review tools and their bundled specification, run from the project root:
+
+```bash
+uv run --no-project --python 3.12 --with-editable .agents/sdrf-skills sdrf-tools doctor
+```
+
+The [project evidence guide](src/sdrf_pi/evidence-review.md) is shared by Codex and the campaign job requests. The Docker build applies the [local skill patch](skills/sdrf-skills-local.patch) to the pinned BigBio image, so its skill entry points also use the guide.
+
 ## How a run works
 
 - `stage`: hard-links a dataset's deposited result files into the run's inputs, leaving out every SDRF file
@@ -51,7 +67,7 @@ export XDG_DATA_HOME=$SDRF_PI_RUN_ROOT/xdg/data
 export XDG_STATE_HOME=$SDRF_PI_RUN_ROOT/xdg/state
 ```
 
-A provider file for two local servers:
+A provider file for the local servers. Without `maxTokens` pi stops a reply at 16384 tokens, which cuts a long review off before it writes its report:
 
 ```json
 {
@@ -61,7 +77,7 @@ A provider file for two local servers:
       "baseUrl": "http://gpu-host.example.org:8002/v1",
       "api": "openai-completions",
       "apiKey": "none",
-      "models": [{"id": "Qwen/Qwen4-35B-A3B-FP8", "name": "qwen4", "contextWindow": 1048576}]
+      "models": [{"id": "Qwen/Qwen4-35B-A3B-FP8", "name": "qwen4", "contextWindow": 1048576, "maxTokens": 65536}]
     }
   }
 }

@@ -1,0 +1,629 @@
+diff --git a/skills/sdrf-adversarial-review/SKILL.md b/skills/sdrf-adversarial-review/SKILL.md
+index 51fddff..edbf240 100644
+--- a/skills/sdrf-adversarial-review/SKILL.md
++++ b/skills/sdrf-adversarial-review/SKILL.md
+@@ -19,6 +19,8 @@ can also run it directly, for example as a separate pipeline task. The caller
+ then supplies the original request, the SDRF, the evidence manifest and the
+ deterministic validation output, and receives the findings and report.
+ 
++Apply the [project evidence requirements](/opt/sdrf-skills/skills/sdrf-pi-evidence-review.md) and run `sdrf-review-checks <artifact>`. They take precedence over this skill where the two differ.
++
+ ## Preserve Independence
+ 
+ 1. Confirm that this run is a fresh reviewer, hook-agent or separate-task context.
+@@ -62,7 +64,7 @@ during review, discard the review and start again.
+ 
+ ### 3. Run deterministic checks
+ 
+-Run official `parse_sdrf validate-sdrf` for every active template. Also run:
++Run `parse_sdrf validate-sdrf` once with all active templates together (one `-t` per template). Keep any target repository checks separate. Also run:
+ 
+ ```bash
+ sdrf-tools structure <artifact>
+@@ -91,8 +93,10 @@ could not run.
+ 3. **Source evidence** — challenge every nontrivial biological and technical
+    claim against PRIDE, publication, supplementary data, or raw-file evidence.
+    Flag per-sample values inferred only from cohort summaries.
++   Check [coverage by file and field](references/review-contract.md#evidence-for-individual-runs) even for constant columns. Treat unsupported or contradicted acquisition, search or sample assignments as at least `important`.
+ 4. **File mapping** — compare every `comment[data file]` with repository files;
+    look for missing, duplicate, unmatched, or non-raw files.
++   Check proposed aliases against hashes or acquisition records. For claims about quantitative results, verify the file or channel IDs in the quantitative export.
+ 5. **Design consistency** — recompute sample counts, factors, biological and
+    technical replication, fractions, labels, and potential confounders. Verify
+    bidirectional sample identity (`one source name = one biological sample`:
+@@ -101,6 +105,7 @@ could not run.
+    `source name`s) and verify that every multi-group comparison in the study is
+    explicitly encoded in `characteristics[...]` + matching `factor value[...]`
+    columns rather than hidden inside `source name` strings.
++   Reconstruct assignments from sample IDs, including randomization, paired visits and label swaps. Check the values of mirrored factors row by row, including missing values on standards, pooled QC and reference material.
+ 6. **Omission safety** — search for unsupported additions disguised as
+    specificity and for material evidence the producer omitted (including
+    documented experimental/specimen identity — such as cell type, conditioned
+diff --git a/skills/sdrf-adversarial-review/references/review-contract.md b/skills/sdrf-adversarial-review/references/review-contract.md
+index 67396e6..c4db065 100644
+--- a/skills/sdrf-adversarial-review/references/review-contract.md
++++ b/skills/sdrf-adversarial-review/references/review-contract.md
+@@ -44,6 +44,18 @@ next to the SDRF as `<PXD>.evidence.json`.
+ The manifest is provenance, not proof. Re-open cited sources and check that
+ they support the stated granularity.
+ 
++### Evidence for individual runs
++
++`manifest-coverage` checks whether a claim names a column. A single claim can cover the column while its source supports only two of 36 files.
++
++- **Producer.** In the existing claims or a cited table, map each reported acquisition or search setting to the affected `comment[data file]` names, value and source. A documented file-to-method or file-to-search mapping can support a group. Record gaps in `limitations`.
++- **Reviewer.** Join the final SDRF to the primary evidence by filename. Check each distinct file and value, including values repeated across the entire column. Count one acquisition once across multiplexed rows and flag inconsistent acquisition values between channels. Check channel assignments separately.
++- **Report.** In `checks.source_evidence.evidence`, give counts of supported, contradicted and unverified files per claimed field. Identify disagreements and gaps by filename or cite the table listing them. A documented gap in an optional field can be acceptable when the SDRF makes no claim.
++
++Use acquisition timestamps for dates and the active method or scan records for settings. A filename prefix or search import time cannot establish acquisition day. Check stepped energies, isolation width and analyzer settings for overrides. For search tolerances and fixed or variable modifications, check the deposited configuration or parameter export for that search. Observed mass errors and modification hits alone cannot establish its settings.
++
++Check the experiment template before interpreting modifications. For `top-down`, verify known or expected sample modifications. For `targeted-proteomics`, distinguish the heavy labels of standards from labels applied to study samples.
++
+ ## Passing report
+ 
+ Schema: `tools/schemas/review-report.schema.json`. `review-gate approve` also
+diff --git a/skills/sdrf-annotate/SKILL.md b/skills/sdrf-annotate/SKILL.md
+index a69ffc9..f99d203 100644
+--- a/skills/sdrf-annotate/SKILL.md
++++ b/skills/sdrf-annotate/SKILL.md
+@@ -18,6 +18,8 @@ settle **Step 0 first**: it decides which of the later steps apply at all. Do no
+ value — verify it, against the record when you have network tools and against the files in
+ front of you when you do not.
+ 
++Apply the [project evidence requirements](/opt/sdrf-skills/skills/sdrf-pi-evidence-review.md) throughout. They take precedence over this skill where the two differ.
++
+ ## Step 0: Settle the operating mode, then stop looking around
+ 
+ Answer the three questions below **before any other tool call**. Getting them wrong is what turns
+@@ -186,7 +188,7 @@ tree. Based on the gathered context:
+ 
+ 1. **Technology**: MS → `ms-proteomics`. Affinity → `affinity-proteomics`
+ 2. **Organism**: Human → `human`. Mouse/rat → `vertebrates`. Drosophila → `invertebrates`. Plant → `plants`. Microbiome → `metaproteomics` + child
+-3. **Experiment type**: DIA → `+ dia-acquisition`. Cell lines → `+ cell-lines`. Single-cell → `+ single-cell`. XL-MS → `+ crosslinking`. Immunopeptidome → `+ immunopeptidomics`
++3. **Experiment type**: DIA → `+ dia-acquisition`. Cell lines → `+ cell-lines`. Single-cell → `+ single-cell`. XL-MS → `+ crosslinking`. Immunopeptidome → `+ immunopeptidomics`. Top-down or middle-down → `+ top-down`. Targeted absolute quantification with a labeled spike-in panel → `+ targeted-proteomics`.
+ 4. **Clinical/Oncology**: Patient study → `+ clinical-metadata`. Cancer → `+ oncology-metadata`
+ 
+ Present the template selection to the user for confirmation before proceeding.
+@@ -236,6 +238,8 @@ the evidence:
+ | `characteristics[...]` | as evidenced | bare values; `not available` only where the contract allows it |
+ | `factor value[...]` | as designed | the variable(s) the study compares |
+ 
++Join the sample sheet, supplement or deposited result mapping to the run and channel IDs. In a randomized design, the same file number can represent different conditions for different subjects. Preserve the individual ID across visits and distinguish preparation splits from reinjections. When native and deposited names disagree, keep the deposited filename and cite the mapping. Confirm aliases with hashes or acquisition records before dropping a file.
++
+ **Replicates are separate rows, not a longer `files` list — and one `source name` is one biological sample.**
+ - Multiple LC-MS technical replicates (re-injections) and fractions of the **same** biological sample **must share a single `source name`**, differentiated by `assay name`, `technical replicate` (`1..n`), `fraction identifier`, and `files` (`comment[data file]`). Minting a distinct `source name` per technical injection (`S1_tech1`, `S1_tech2`) breaks downstream quantitative design parsers.
+ - Conversely, independent biological replicates are distinct biological samples and **must have distinct `source name`s** (never collapse multiple `characteristics[biological replicate]` values under one `source name`).
+@@ -260,9 +264,7 @@ comment[instrument]	NT=Orbitrap Fusion Lumos;AC=MS:1002732
+ comment[modification parameters]	NT=Carbamidomethyl;AC=UNIMOD:4;TA=C;MT=Fixed|NT=Oxidation;AC=UNIMOD:35;TA=M;MT=Variable
+ ```
+ 
+-A digest that combines enzymes (Lys-C + trypsin) lists both in `comment[cleavage agent details]`
+-separated by `|`; `build` repeats that column. Any other single-value column given several values is
+-refused rather than truncated.
++`build` can repeat `comment[cleavage agent details]` for a combined digest (Lys-C + trypsin separated by `|`) even when the contract marks it single-valued. Use it for every documented combined digest, and record a distinct database-search specificity in the report. Other single-valued columns reject multiple values in `technical.tsv`.
+ 
+ `comment[sdrf template]` and `technology type` are filled by `build` from the templates you
+ pass; do not add them.
+@@ -279,11 +281,13 @@ outside the templates, sample properties (`characteristics[...]`, `factor value[
+ structural columns: fractions go in `samples.tsv`'s `fraction identifier`.
+ 
+ ```text
+-data file	comment[collision energy]
+-S1_IP_1.raw	25 NCE;30 NCE;35 NCE
++data file	comment[collision energy]	comment[acquisition date]
++S1_IP_1.raw	25 NCE;30 NCE;35 NCE	2025-03-10
++S1_IP_2.raw	30 NCE	2025-03-11
++S1_IP_3.raw	not available	not available
+ ```
+ 
+-Steps 4 and 5 tell you how to find the *values* for these two tables. Step 6 builds.
++If only some files have evidence for a field, leave it out of `technical.tsv` and supply explicit per-file values in `runs.tsv`, including a permitted missing value for uncovered files. If the field is optional and the gap cannot be represented, omit it and preserve the partial evidence in the manifest.
+ 
+ ## Step 4: Find the sample values → `samples.tsv`
+ 
+@@ -298,11 +302,11 @@ allows it. Cell lines: `sdrf-tools cellline lookup <name>`; the translation rule
+ Read [references/sample-values.md](references/sample-values.md) for the OLS procedure,
+ embeddings/ZOOMA fallbacks, and the specificity and reserved-word rules.
+ 
+-## Step 5: Find the technical values → `technical.tsv`
++## Step 5: Find the technical values → `technical.tsv` and `runs.tsv`
+ 
+ Instrument, cleavage agent, modifications, labels, acquisition method, tolerances, and the
+-run-level settings, each as `NT=<name>;AC=<accession>` where the contract says so. Read the
+-modifications **out of the deposited search results**, never infer them from the paper:
++run-level settings, each as `NT=<name>;AC=<accession>` where the contract says so. Read search settings from the deposited configuration or parameter export. Follow the selected experiment template for modifications, especially for intact proteins and labeled standards.
++
+ `sdrf-tools search-params <file>` reads a MaxQuant `mqpar.xml`/`summary.txt`, a FragPipe
+ `fragger.params`, a DIA-NN log or a PD `.msf`/`.pdResult` and prints `technical.tsv` rows,
+ plus what it could not map (look those up, do not guess); the acquisition method is a descendant of
+@@ -346,7 +350,7 @@ repositories cited in Data Availability → cross-validation) before declaring t
+ 1. Identify what is being compared (disease vs control? treatment vs untreated? sample class A vs sample class B?)
+ 2. Add a `factor value[<variable>]` column to `samples.tsv` (e.g., `factor value[disease]`);
+    `build` places it last
+-3. Copy values from the corresponding `characteristics[<variable>]` column
++3. Copy values from the corresponding `characteristics[<variable>]` column, including the same missing values. Check standards, QC, library and reference samples separately before assigning them to a study group.
+ 4. If multiple factors → one `factor value[...]` column per factor
+ 
+ **Never leave a multi-group comparison hidden inside `source name` strings.** Whenever a study compares two or more sample classes, conditions, treatments, or biological materials (for example, intestinal fluid vs. carbonate-associated organic matrix), encode the grouping explicitly in a `characteristics[<variable>]` column paired with a matching `factor value[<variable>]` column. If one or more compared materials have no accurate UBERON/BTO anatomical ontology term, set `characteristics[organism part]` to `not available` on those rows rather than forcing an inaccurate anatomical term, and add an explicit free-text column such as `characteristics[sample material]` (or `characteristics[sample group]`) mirrored in `factor value[sample material]` (`build` places custom `characteristics[...]` after contract characteristics and `factor value[...]` columns last).
+@@ -369,7 +373,7 @@ Two rows in `technical.tsv`; the third column is `build`'s:
+   separate track (`spec/sdrf-proteomics/VERSIONING.adoc`) and go only into `comment[sdrf template]`.
+   A file that declares `v1.1.0` or `v1.2.0` was written against a pre-release of 2.0.0 (the draft numbers were never
+   released); when you revise such a file, declare `v2.0.0` and check it against the 2.0.0 templates
+-- `comment[sdrf annotation tool]` → `manual curation` (or the tool name if applicable)
++- `comment[sdrf annotation tool]` → the actual annotation tool and version in the contract's format, or `manual curation` for manual work. Preserve the provenance of unchanged annotations.
+ - `comment[sdrf template]` → filled by `build`, one column per template you passed with `-t`
+ 
+ ## Step 8.5: Reconcile every value against the record — REQUIRED
+@@ -427,7 +431,7 @@ question 3). Do not dispatch, approve or run the gate: the reviewer's report and
+ caller's job. In a work directory outside git there is no gate; the caller checks the verdict and
+ `artifact_sha256`. In Step 10, give the status `REVIEW_PENDING_EXTERNAL`. Never choose this hand-off
+ yourself. On an external FAIL, the caller runs this skill again with the findings; edit
+-`samples.tsv` / `technical.tsv` and rebuild, never the SDRF directly.
++`samples.tsv`, `technical.tsv` or `runs.tsv` and rebuild, never the SDRF directly.
+ 
+ Otherwise, before Step 10:
+ 
+@@ -435,14 +439,14 @@ Otherwise, before Step 10:
+    `sdrf-tools schema-check --print-schema evidence-manifest` prints (fields explained in
+    [../sdrf-adversarial-review/references/review-contract.md](../sdrf-adversarial-review/references/review-contract.md)):
+    exact source URLs or local paths, every claim's `location` naming the column header and then
+-   the rows, unavailable evidence marked as such. Do not invent citations. Then run two checks:
++   the rows, unavailable evidence marked as such. Do not invent citations. For acquisition and search settings, include [evidence for individual runs](../sdrf-adversarial-review/references/review-contract.md#evidence-for-individual-runs). Then run two checks:
+    1. `sdrf-tools schema-check <PXD>.evidence.json` must pass. It checks the manifest's shape.
+    2. `sdrf-tools manifest-coverage <file.sdrf.tsv> <PXD>.evidence.json` must exit 0. It lists each
+       column that holds a value other than `not available` / `not applicable` and that no claim
+       names. `pooled` and `anonymized` assert something about the sample, so they need a claim too.
+       The reviewer can fail `omission_safety` on such a gap. For each gap, add a claim that cites the
+       source of the value. Use a reserved word only when no source supports the value. If you change
+-      a value, fix it in `samples.tsv` / `technical.tsv`, rebuild (Step 6), re-run Step 9, then
++      a value, fix it in `samples.tsv`, `technical.tsv` or `runs.tsv`, rebuild (Step 6), re-run Step 9, then
+       re-run both checks.
+ 2. **Track the artifact**: `sdrf-tools review-gate track <file.sdrf.tsv> --cwd <repo-root>`.
+ 3. **Dispatch a fresh, isolated context** (subagent, hook agent, or equivalent) with only: the
+@@ -454,7 +458,7 @@ Otherwise, before Step 10:
+    `REVIEW_FAILED` and go to Step 10; do not commit or contribute the SDRF. A pipeline without
+    isolated contexts should use the **External reviewer** hand-off above.
+ 4. **Repair and re-review.** Evaluate each blocker or important finding against the evidence; push
+-   back only with concrete counter-evidence. Fix in `samples.tsv` / `technical.tsv`, rebuild,
++   back only with concrete counter-evidence. Fix in `samples.tsv`, `technical.tsv` or `runs.tsv`, rebuild,
+    re-validate, then dispatch a **new** fresh reviewer — never ask the previous one to reuse its
+    verdict. Escalate to the user after two failed rounds, or when a finding needs scientific
+    judgement the evidence does not contain. In unattended mode, stop repairing at that point
+diff --git a/skills/sdrf-annotate/references/existing-annotation.md b/skills/sdrf-annotate/references/existing-annotation.md
+index e834223..a4d6490 100644
+--- a/skills/sdrf-annotate/references/existing-annotation.md
++++ b/skills/sdrf-annotate/references/existing-annotation.md
+@@ -85,19 +85,10 @@ The audit is mechanical and checks only what the deposit can settle:
+ > the `NT=;AC=` form. Structured characteristics (`spiked compound`, `pooled sample`) keep their
+ > key-value form. See [format-rules.md](format-rules.md) → *Value Encoding: characteristics vs comment*.
+ 
+-Also validate the existing file — it can be structurally valid and still be wrong
+-about the deposit, so the two checks are complementary. Validate the way the rest
+-of this repo requires: **once per declared template, against the rows that declare
+-it, requiring every run to pass.** `--template` is single-valued, so passing
+-several flags silently validates against only the last one:
++Also [validate the existing file](validation.md). Check each `comment[sdrf template]` column by position. With `sdrf-pipelines` 2.0 or later, the validator reads the file's declared templates together when no `-t` flags are given. If declarations are missing, identify the applicable templates and pass one `-t` for each in the same command.
+ 
+ ```bash
+-# read the declared templates from the file itself
+-cut -f"$(head -1 existing.sdrf.tsv | tr '\t' '\n' | grep -n '^comment\[sdrf template\]$' | cut -d: -f1)" \
+-  existing.sdrf.tsv | tail -n +2 | sort -u
+-
+-# then, once per declared template
+-parse_sdrf validate-sdrf --sdrf_file existing.sdrf.tsv --template <one-template>
++parse_sdrf validate-sdrf -s existing.sdrf.tsv
+ ```
+ 
+ Use `spec/scripts/resolve_templates.py` for the authoritative multi-template
+diff --git a/skills/sdrf-annotate/references/review-checks.md b/skills/sdrf-annotate/references/review-checks.md
+index 56eb90f..2a5f47c 100644
+--- a/skills/sdrf-annotate/references/review-checks.md
++++ b/skills/sdrf-annotate/references/review-checks.md
+@@ -24,14 +24,12 @@ DISCREPANCY: Paper says "24 patients" but SDRF has 20 unique source names.
+ DISCREPANCY: Paper mentions "hippocampus and temporal cortex" but SDRF only has "brain".
+ ```
+ 
+-For technical metadata (instrument, tolerances, modifications, DDA/DIA), consider
+-recommending ``techrefine.md`` — techsdrf can verify these parameters directly from
+-the raw MS files, which is more reliable than cross-referencing with the publication.
++Check [technical values](technical-values.md) against the runs they describe. Native acquisition records establish instrument settings. Deposited search configurations and parameter exports establish tolerances and modification roles. Check the [evidence for individual runs](../../sdrf-adversarial-review/references/review-contract.md#evidence-for-individual-runs) even if a column is constant.
+ 
+ ### Conflict Resolution
+ When SDRF and paper/PRIDE disagree:
+ - **Sample count mismatch**: Check if some samples were excluded (QC failure, outliers). Paper may report enrolled patients while SDRF has analyzable samples. Check supplementary tables.
+-- **Instrument mismatch**: PRIDE might say "Q Exactive" while paper says "Q Exactive HF". The paper is usually more specific — update SDRF to match the paper's instrument model.
++- **Instrument mismatch.** Compare native acquisition records, the installed instrument described in Methods and the PRIDE label. A hybrid's controller may identify only its front end.
+ - **Tissue specificity**: If paper says "hippocampus" but SDRF says "brain", update SDRF to the more specific term from the paper.
+ - **Demographic mismatch**: If paper has a demographics table, prioritize it. SDRF might have been filled from incomplete metadata.
+ - **Cohort-only demographics**: If the paper reports only cohort summaries, `developmental stage` may still be supportable, but do not force per-sample `age`, `sex`, or `ethnicity` without an individual-level mapping table.
+diff --git a/skills/sdrf-annotate/references/technical-values.md b/skills/sdrf-annotate/references/technical-values.md
+index d27f886..56f23f0 100644
+--- a/skills/sdrf-annotate/references/technical-values.md
++++ b/skills/sdrf-annotate/references/technical-values.md
+@@ -1,11 +1,10 @@
+ # Reference: finding technical values (Step 5 of sdrf-annotate)
+ 
+-Instrument, modifications (read them out of the deposited search), cleavage agent, labels,
+-acquisition method, and raw-file verification. The values go into `technical.tsv`.
++Instrument, modifications, cleavage agent, labels, acquisition method, and raw-file verification.
+ 
+ ## Step 5: Fill Technical Metadata
+ 
+-> The values found in this step go into `technical.tsv` (Step 3.3), one row per column.
++> Put settings supported for every affected row in `technical.tsv` (Step 3.3) and file-specific settings in `runs.tsv` (Step 3.4).
+ 
+ ### 5.1 Instrument
+ ```text
+@@ -24,7 +23,16 @@ accession: MS:1001910's official label is `Orbitrap Elite`, so
+ `NT=LTQ Orbitrap Elite;AC=MS:1001910` warns even though the accession is real.
+ Write the OLS label of the accession you mean (check it in OLS, not from memory).
+ 
++For hybrid instruments, verify the installed system separately from the controller label and the analyzer used at each MS level. Check the reference m/z when comparing resolving powers.
++
+ ### 5.2 Modifications — CRITICAL
++
++First check what `comment[modification parameters]` describes in the selected template.
++
++- For `ms-proteomics`, use the search settings in §5.2.1.
++- For `top-down`, record modifications known or expected in the sample, with evidence for their scope. An observed modification can support a sample annotation without establishing a fixed or variable search setting. An intact protein can carry modifications even when the search specifies no fixed modification.
++- For `targeted-proteomics`, include the documented heavy label of the spike-in standards here and check the study sample's own label separately (§5.4).
++
+ Use EXACT UNIMOD accessions. Common setup:
+ ```text
+ Column 1: NT=Carbamidomethyl;AC=UNIMOD:4;TA=C;MT=Fixed
+@@ -34,14 +42,13 @@ Column 3: NT=Acetyl;AC=UNIMOD:1;PP=Protein N-term;MT=Variable
+ **Double-check**: UNIMOD:1 = Acetyl, UNIMOD:21 = Phospho. Most common swap!
+ For TMT: UNIMOD:737 (TMT6/10/11plex) or UNIMOD:2016 (TMTpro 16/18plex)
+ 
+-#### 5.2.1 Read the modifications out of the deposited search — do not infer them
+-`comment[modification parameters]` describes **what the search actually did**, so derive
+-it from the deposited search files. Paper Methods, PRIDE's `modifications` field (often
+-"No PTMs are included in the dataset" while the search used several), and reasoning from
+-the protocol are all downstream of it. Precedence: **deposited search settings > paper
+-Methods > PRIDE fields**. Open the search files *before* writing the columns — the same
+-files you open for the channel→sample map (Step 1.1) carry the modifications, so read
+-both out in one pass.
++#### 5.2.1 Read configured modifications and tolerances from the deposited search
++
++Open the deposited search files before writing the columns. They often contain both the channel-to-sample map (Step 1.1) and the search parameters. PRIDE can report "No PTMs are included in the dataset" even when the search used several.
++
++Map each configuration or parameter export to the experiments and runs it covers. For tolerances, check the search stage (first or main), analyzer, units and scope of any optimization. Verify implicit units against the exporting software version.
++
++Prefer the applicable deposited setting when the manuscript disagrees and cite both. Use Methods to fill a gap only for the same workflow and when consistent with the deposit. If results contradict the paper without revealing the configured value, document the conflict and leave the value unavailable where allowed. Measured errors, software defaults and observed PTMs alone cannot establish search tolerances or fixed and variable modification roles.
+ 
+ **Run the reader, do not write a parser.** Download the small search file (they are KB, not
+ GB - except PD, below) and run:
+@@ -83,8 +90,7 @@ modification verbatim with its purpose, its UNIMOD id and its target:
+ | `DynamicModification` | `MT=Variable`, residue → `TA=` |
+ | any `…TerminalModification` (e.g. `StaticTerminalModification`) | same `Fixed`/`Variable` split, terminus → `PP=`, **never** `TA=` |
+ 
+-`UnimodAccession="4"` → `AC=UNIMOD:4`. The node XML also carries `CleavageReagent`
+-(→ `comment[cleavage agent details]`), so one read yields both.
++`UnimodAccession="4"` → `AC=UNIMOD:4`. The node XML also carries `CleavageReagent`. Check the physical digestion separately (§5.3).
+ 
+ *Worked example (PXD048052)*: the paper was closed (abstract only), and the producer
+ reasoned that the "microHOLD" single-cell protocol skips reduction/alkylation, so it
+@@ -126,6 +132,9 @@ did not happen and contradicts the search you just read.
+   (e.g. not an oocyte's IVM state) — the obvious-looking column is the wrong one.
+ 
+ ### 5.3 Cleavage agent
++
++Use preparation evidence for `comment[cleavage agent details]`. For example, an unspecific search on endogenous peptides can accompany a protocol with no digestion. Record the search rule separately when it differs from the preparation.
++
+ ```text
+ searchClasses(query="Trypsin", ontologyId="ms")
+ Format: NT=Trypsin;AC=MS:1001251
+@@ -136,6 +145,8 @@ Format: NT=Trypsin;AC=MS:1001251
+ - TMT: `TMT126`, `TMT127N`, `TMT127C`, etc. (one row per channel per file)
+ - SILAC: `SILAC light`, `SILAC heavy`
+ 
++For targeted assays, check whether the study analytes were labeled or heavy peptides were added as standards. A heavy mass shift alone cannot distinguish these designs. When reporting quantitative output, verify the run or channel identifiers and measured quantities in the deposited export.
++
+ ### 5.5 Acquisition method (PRIDE-first — required)
+ Column: `comment[proteomics data acquisition method]`
+ 
+@@ -163,16 +174,14 @@ fail validation. Note that `sdrf-tools contract -t dia-acquisition` still prints
+ NT/AC form for this column, so the contract and the template disagree; the value
+ validator is what fails, so follow it.
+ 
+-### 5.6 Verify technical metadata with raw file analysis (recommended)
+-If the dataset has raw files available (PRIDE or local), recommend using **techsdrf**
+-to verify and refine the technical metadata filled in Steps 5.1–5.5:
+-```text
+-Run `techrefine.md` PXD###### to verify instrument, tolerances, modifications,
+-and DDA/DIA classification directly from the raw MS files.
+-```
+-techsdrf can detect discrepancies between what's declared in the paper/PRIDE and
+-what's actually in the raw data — especially for instrument model specificity,
+-mass tolerances, and undeclared or incorrect modifications.
++### 5.6 Verify acquisition values by file
++
++Map each claimed value to the exact deposited filename. Native headers, embedded methods, scan records or a deposited run log can establish coverage without full RAW conversion. A documented mapping from files to a shared method can support its common settings. Check for changes across batches and fractions, even when the filenames share a prefix.
++
++- **Date.** Use the acquisition timestamp or a run-specific log. Check what a vendor creation time represents and retain its field name and time zone when known. Filename prefixes, upload dates and search import timestamps can refer to other events.
++- **Method.** Check active scan events and overrides, including stepped collision energy, isolation width and resolving power. Distinguish programmed values from observations in executed scans. A method name alone can miss overrides.
++
++For optional RAW analysis with `techsdrf`, see [techrefine.md](techrefine.md). Record the files each source covers and any gaps in the evidence manifest (Step 9.5).
+ 
+ **Bruker timsTOF / diaPASEF — the DIA windows are readable without any of that.**
+ `analysis.tdf` inside a `.d` archive is a SQLite database, so one member of the ZIP
+diff --git a/skills/sdrf-annotate/references/techrefine.md b/skills/sdrf-annotate/references/techrefine.md
+index 2ade9ad..0212001 100644
+--- a/skills/sdrf-annotate/references/techrefine.md
++++ b/skills/sdrf-annotate/references/techrefine.md
+@@ -78,10 +78,11 @@ Help the user set the right options for their analysis (in unattended mode, keep
+ defaults):
+ 
+ ### 3.1 Number of files to analyze
+-- `-n 3` (default): Analyze 3 representative files — fast, usually sufficient
+-- `-n 5` or `-n 10`: More files for higher confidence
+-- `-a`: Analyze ALL files — thorough but slow; use for heterogeneous datasets
+-  where different files may have different instruments or acquisition methods
++
++- Use `-n 3` (default), `-n 5` or `-n 10` to explore the methods in a sample. Check which fractions, batches and methods it covers.
++- Use `-a` for all files when feasible. For large deposits, [headers or run logs](technical-values.md#56-verify-acquisition-values-by-file) may supply the necessary evidence more cheaply.
++
++Apply sampled settings only to the files actually examined or explicitly mapped to that method. Even a shared method cannot establish a shared acquisition date.
+ 
+ ### 3.2 File type filter
+ - `-t raw`: Thermo .raw files only
+@@ -171,10 +172,7 @@ Multiple methods may be used (e.g., HCD + EThcD for different scans).
+ | Precursor tolerance | Gaussian fitting (RunAssessor) + param-medic | 10 ppm |
+ | Fragment tolerance | Gaussian fitting (RunAssessor) + param-medic | 20 ppm |
+ 
+-techsdrf uses two independent methods to estimate tolerances. Both are reported
+-for comparison. **What to check**: Do the detected tolerances match the SDRF?
+-Papers often round tolerances or report search engine settings instead of
+-instrument-level tolerances.
++These estimates can prompt a check of the [deposited search settings](technical-values.md) (§5.2.1). Keep the configured search tolerances in the SDRF.
+ 
+ ### 5.5 Labels
+ | Detected Field | Method | Example |
+@@ -182,9 +180,7 @@ instrument-level tolerances.
+ | TMT/iTRAQ | Reporter ion detection (100-140 m/z) | TMT10plex |
+ | SILAC | Known mass shift patterns | not detected |
+ 
+-**What to check**: Does the labeling in the SDRF match what's actually in the
+-spectra? This catches cases where TMT is declared but the data is actually
+-label-free (or vice versa).
++Resolve unexpected shifts against the sample and channel map. Check for labeled internal standards in unlabeled study samples.
+ 
+ ### 5.6 PTM detection (three tiers)
+ | Tier | Method | Example |
+@@ -193,9 +189,7 @@ label-free (or vice versa).
+ | 2. Diagnostic ions + neutral losses | Characteristic fragment patterns | Phospho (H3PO4 loss at 97.98 Da) |
+ | 3. Open mass shifts | Poisson-tested mass deltas | Oxidation (+15.995 Da) |
+ 
+-**What to check**: Are all detected PTMs declared as `comment[modification parameters]`
+-in the SDRF? Are there declared modifications that were NOT detected (may indicate
+-incorrect annotation)?
++A search can allow a modification with no observed hits, and a diagnostic ion can occur for a modification outside the search. Check discrepancies against the deposited search for search parameters and against sample evidence for top-down modifications ([technical values, §5.2](technical-values.md)).
+ 
+ ### 5.7 Comparison summary
+ techsdrf reports each parameter with a status:
+@@ -204,7 +198,7 @@ techsdrf reports each parameter with a status:
+ - **MISSING_SDRF** — Detected in raw data but not declared in SDRF (flag for addition)
+ - **IMPROVED** — Detected value is more specific than SDRF value (e.g., "Q Exactive" → "Q Exactive HF")
+ 
+-List all MISMATCH and MISSING_SDRF items with recommended fixes.
++List MISMATCH and MISSING_SDRF items with the evidence for accepting or rejecting each proposal.
+ 
+ ## Step 6: Apply Refinements
+ 
+@@ -212,9 +206,9 @@ List all MISMATCH and MISSING_SDRF items with recommended fixes.
+ Present the differences between original and refined SDRF:
+ ```text
+ CHANGED: comment[instrument] — "Q Exactive" → "Q Exactive HF-X" (AC=MS:1002877;NT=Q Exactive HF-X)
+-CHANGED: comment[precursor mass tolerance] — "20 ppm" → "10 ppm"
++KEEP: comment[precursor mass tolerance] — configured 20 ppm, estimated 10 ppm
+ ADDED:   comment[dissociation method] — "HCD" (was empty)
+-CHANGED: comment[modification parameters] col 3 — REMOVED Phospho (not detected in spectra)
++KEEP: comment[modification parameters] col 3 — Phospho configured as variable, no hits observed
+ ```
+ 
+ ### 6.2 Let user approve/reject each change
+@@ -223,20 +217,15 @@ For each changed column:
+ - Explain WHY techsdrf made this change (what evidence from raw data)
+ - Let the user approve or reject the individual change
+ 
+-In unattended mode (SKILL.md Step 0), accept a change only when it fills an empty or
+-`not available` cell, is not a PTM, and lands on a row whose raw file techsdrf analysed. With
+-the default `-n 3`, techsdrf can copy a value to rows it never read. Keep every other declared
+-value, and record the proposed change and its evidence under `limitations`. Write an accepted
+-value into `technical.tsv` and rebuild (SKILL.md Steps 6 and 9); cite the techsdrf output as its
+-source in the manifest.
++In unattended mode (SKILL.md Step 0), accept only directly verified acquisition values for empty or `not available` cells on files techsdrf analyzed. Keep other declared values and record conflicts under `limitations`. Estimates and detected PTMs cannot override search parameters.
++
++Write accepted file-specific values into `runs.tsv`. Use `technical.tsv` only for values supported across every affected file. Rebuild, validate and repeat independent review (SKILL.md Steps 6, 9 and 9.5). Cite the source and file coverage in the manifest.
+ 
+ ### 6.3 If the user is working on an in-memory SDRF from `/sdrf-skills:sdrf-annotate`
+-Instead of a file diff, show the corrected values to paste into the SDRF:
++Show the proposed corrections with the files they cover:
+ ```text
+-Update these technical columns based on raw file analysis:
++For S1_IP_1.raw:
+   comment[instrument]: AC=MS:1002877;NT=Q Exactive HF-X
+-  comment[precursor mass tolerance]: 10 ppm
+-  comment[fragment mass tolerance]: 20 ppm
+   comment[dissociation method]: NT=HCD;AC=MS:1000422
+ ```
+ 
+@@ -269,11 +258,7 @@ If validation finds errors introduced by the refinement, fix them and re-run
+ until validation passes (or only warnings remain).
+ 
+ ### 7.3 Contribute
+-If this is a ProteomeXchange dataset:
+-```text
+-Your refined SDRF has verified technical metadata from actual raw file analysis.
+-Run /sdrf-skills:sdrf-contribute to submit this annotation to the community repository.
+-```
++Report which files and fields were verified and any remaining gaps. For ProteomeXchange datasets, recommend `/sdrf-skills:sdrf-contribute` only after independent approval of the final file.
+ 
+ ## Bruker timsTOF: DIA windows straight from `analysis.tdf`
+ 
+@@ -337,8 +322,7 @@ the report is what makes the value recoverable later.
+ - techsdrf requires actual raw MS files — it cannot refine from metadata alone
+ - For Thermo .raw files, ThermoRawFileParser must be installed
+ - Detected parameters are empirical — they reflect what's IN the raw data, not what was intended
+-- If techsdrf detects a PTM not declared in the SDRF, confirm with the user before adding it (could be a biological signal or an artifact); in unattended mode, do not add it and record it under `limitations`
+-- If techsdrf does NOT detect a declared PTM, it may be at low abundance — do not automatically remove without user confirmation; in unattended mode, keep it and record it under `limitations`
++- Resolve PTM discrepancies as in §5.6. Document unexplained observations under `limitations`.
+ - Always verify instrument ontology terms via OLS after techsdrf detection:
+   ```text
+   mcp OLS → searchClasses(query="Q Exactive HF-X", ontologyId="ms")
+diff --git a/skills/sdrf-annotate/references/templates.md b/skills/sdrf-annotate/references/templates.md
+index 2a7b318..946f824 100644
+--- a/skills/sdrf-annotate/references/templates.md
++++ b/skills/sdrf-annotate/references/templates.md
+@@ -28,6 +28,8 @@ Templates are organized into layers. Each layer serves a different purpose:
+    - `single-cell` — single-cell proteomics (extends ms-proteomics)
+    - `immunopeptidomics` — MHC peptide studies (extends ms-proteomics)
+    - `crosslinking` — XL-MS (extends ms-proteomics)
++   - `top-down` — intact proteins or middle-down fragments. Record the approach in `comment[top-down approach]` and follow the template's sample modification guidance.
++   - `targeted-proteomics` — targeted absolute quantification with labeled spike-in standards. Check the panel name and production technique. PRM or SRM alone does not establish the use of standards.
+    - `olink` — Olink PEA (extends affinity-proteomics)
+    - `somascan` — SomaScan (extends affinity-proteomics)
+ 
+@@ -43,7 +45,7 @@ Templates are organized into layers. Each layer serves a different purpose:
+ 2. `human` ↔ `vertebrates` ↔ `invertebrates` ↔ `plants` — pick at most one organism
+ 3. `metaproteomics` **excludes** `sample-metadata` — uses its own sample scheme
+ 4. `olink` and `somascan` extend `affinity-proteomics` — cannot combine with `ms-proteomics`
+-5. `dia-acquisition`, `single-cell`, `immunopeptidomics`, `crosslinking` extend `ms-proteomics` — cannot combine with `affinity-proteomics`
++5. `dia-acquisition`, `single-cell`, `immunopeptidomics`, `crosslinking`, `top-down` and `targeted-proteomics` extend `ms-proteomics` — cannot combine with `affinity-proteomics`
+ 
+ Read `templates.yaml` for the full `excludes` field on each template to verify mutual exclusivity.
+ 
+@@ -65,6 +67,8 @@ Is it mass spectrometry?
+ │   │   ├── Soil? → + soil
+ │   │   └── Water? → + water
+ │   ├── DIA/SWATH/diaPASEF? → + dia-acquisition
++│   ├── Intact proteins or middle-down fragments? → + top-down
++│   ├── Targeted absolute quantification with labeled spike-in standards? → + targeted-proteomics
+ │   ├── Single-cell proteomics? → + single-cell
+ │   ├── MHC/immunopeptidome? → + immunopeptidomics
+ │   └── Cross-linking MS? → + crosslinking
+diff --git a/skills/sdrf-annotate/references/validation.md b/skills/sdrf-annotate/references/validation.md
+index 8c5f0ac..e346ad3 100644
+--- a/skills/sdrf-annotate/references/validation.md
++++ b/skills/sdrf-annotate/references/validation.md
+@@ -89,12 +89,13 @@ Fix every line it reports before working through the list below.
+ - [ ] `source name` values follow a consistent naming pattern
+ - [ ] `characteristics[biological replicate]` values are sequential integers
+ - [ ] `comment[fraction identifier]` values are consistent across samples
+-- [ ] Factor values match actual characteristics column values
++- [ ] Mirrored factors match their source columns row by row, including `not applicable` versus `not available` for QC and reference rows
+ - [ ] If TMT: correct number of rows per raw file (6 for TMT6, 10 for TMT10, 11 for TMT11, 16 for TMT16)
+ - [ ] If SILAC: 2-3 rows per raw file (light/medium/heavy)
+ - [ ] File names in `comment[data file]` are unique per assay name
+ - [ ] `technology type` is the same across all rows
+-- [ ] All `comment[modification parameters]` columns have the same value across all rows (modifications are experiment-wide, not per-sample)
++- [ ] Inspect repeated columns by position and check their multiplicity against the active contract. Declare each template once.
++- [ ] `comment[modification parameters]` follows the [active template's meaning](technical-values.md) (§5.2). Check differences between runs against the applicable search settings, sample evidence or spike-in panel.
+ - [ ] `comment[instrument]` should be consistent (or documented if multiple instruments used)
+ - [ ] `characteristics[sampling time]` uses the template pattern `number + unit` such as `0 day`, `8 day`, or `12 week` when time-course metadata is present
+ - [ ] `characteristics[depletion]` uses the controlled values `depletion` or `no depletion` rather than local variants like `depleted` or `yes`
+diff --git a/skills/sdrf-campaign/SKILL.md b/skills/sdrf-campaign/SKILL.md
+index 23521db..def7853 100644
+--- a/skills/sdrf-campaign/SKILL.md
++++ b/skills/sdrf-campaign/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: sdrf-campaign
+-description: Use when the user wants to run an SDRF annotation campaign over a class of studies rather than one dataset — screen or shortlist proteomics studies from PRIDE, MassIVE or ProteomeXchange against user-defined inclusion criteria and write an evidence-backed resumable TSV, then annotate the included datasets as an autonomous retained-improvement loop. Covers both halves: use stop_after="screen" for screening only, or target a manifest to skip straight to annotation.
++description: 'Use when the user wants to run an SDRF annotation campaign over a class of studies rather than one dataset — screen or shortlist proteomics studies from PRIDE, MassIVE or ProteomeXchange against user-defined inclusion criteria and write an evidence-backed resumable TSV, then annotate the included datasets as an autonomous retained-improvement loop. Covers both halves: use stop_after="screen" for screening only, or target a manifest to skip straight to annotation.'
+ user-invocable: true
+ argument-hint: 'target="<all <category>|accessions:PXD...,MSV...|path/to/list.txt|manifest.tsv>" [criteria="<md|txt|inline>"] [stop_after="screen|annotate"] [profile="<preset>"] [objective="<metric>"] [focus_fields="<f1,f2>"] [stop="<rule>"] [write="<sandbox|branch|report-only>"]'
+ ---
+@@ -24,14 +24,13 @@ to any one research question.
+ 
+ # Evidence precedence
+ 
+-This governs both halves and overrides any instinct to prefer structured data
+-because it is easier to parse:
++For study design and specimen descriptions, use this order in both phases:
+ 
+ ```
+ manuscript  >  deposit metadata (PRIDE/MassIVE structured fields + protocols)
+ ```
+ 
+-A value the paper states is never overridden by a repository field. Repository
++Prefer the paper to a conflicting project-level dropdown. Repository
+ `instruments`, `organisms`, `diseases` and `organismParts` are submitter-chosen
+ dropdowns: frequently empty, sometimes wrong, and occasionally not even the
+ right kind of term. Measured failures from trusting them first:
+@@ -48,9 +47,7 @@ Within the manuscript, Methods outrank Abstract and Results. Within the deposit,
+ `sampleProcessingProtocol` / `dataProcessingProtocol` free text outranks the
+ structured fields.
+ 
+-For technical metadata only, deposited search outputs (MaxQuant `parameters.txt`,
+-FragPipe `fragger.params`, PD `.msf`, DIA-NN logs) outrank the manuscript, since
+-they record what the search actually did.
++For acquisition values, use the native method, headers or run logs for the files in question. For search settings, prefer the applicable deposited configuration or parameter export (MaxQuant, FragPipe, PD, DIA-NN) when the manuscript disagrees. Check which runs and search stages the evidence covers.
+ 
+ The screen reads curated SDRFs from `bigbio/sdrf-annotated-datasets` first
+ because they are fast, not because they outrank anything: a curated SDRF is
+@@ -367,13 +364,12 @@ cohort description; per-sample `age`, `sex` and `ethnicity` need an individual-l
+    `PanoramaPublic`, `MassIVE`, `iProX` or `jPOST`, that is `archive endpoint empty for external
+    repository`, not `no dataset` — keep the accession in play and note the limitation.
+ 2. **First round: `/sdrf-skills:sdrf-annotate <PXD>`.** That workflow already does everything the
+-   loop used to call separately: the contract, `samples.tsv` + `technical.tsv`, `sdrf-tools build`,
++   loop used to call separately: the contract, `samples.tsv`, `technical.tsv`, optional `runs.tsv`, `sdrf-tools build`,
+    cell-line lookup, raw-file verification with `techsdrf`, validation (at most two rounds),
+    `reconcile`, and — always — the fresh-context `sdrf-adversarial-review` with a hash-bound
+    receipt (its Step 9.5). The result of round one is a reviewed file, or a report saying why not.
+    An unattended campaign (sdrf-annotate Step 0 defines the mode) starts annotate in unattended mode.
+-3. **Later rounds edit the tables, never the SDRF.** A refinement is a change to `samples.tsv` or
+-   `technical.tsv` followed by `sdrf-tools build`, validation and `reconcile`. Editing
++3. **Later rounds edit the tables, never the SDRF.** A refinement is a change to `samples.tsv`, `technical.tsv` or `runs.tsv` followed by `sdrf-tools build`, validation and `reconcile`. Editing
+    `<PXD>.sdrf.tsv` directly is the structure-breaking path the build step exists to prevent.
+ 4. **Keep or discard** by 5.1. Record every discarded round and its reason.
+ 5. **Re-review when something was retained.** A retained round changed the file, so its receipt is
+@@ -400,11 +396,9 @@ A cell line, disease or tissue must be **named in the evidence** before it is
+ looked up in an ontology: a correct Cellosaurus lookup attached to a deposit
+ whose record never mentions that line is still a fabrication.
+ 
+-**Technical metadata** — deposited search outputs; raw-file analysis; manuscript
+-Methods; then repository protocols.
++**Technical metadata.** Follow the [field-specific evidence guidance](../sdrf-annotate/references/technical-values.md). Compare related accessions against their shared methods for specimen names, preparation steps and units. Keep documented differences and check that each protocol applies before copying a setting.
+ 
+-**File mapping and replicate logic** — the repository file list; SDRF row
+-structure; file names.
++**File mapping and replicate logic.** Join sample sheets, supplements or deposited result mappings to the file list by documented identifiers. Matching counts or filename suffixes alone cannot establish subject, treatment or replicate assignments. If eligibility depends on quantitative results, check for measured values and matching run or channel IDs in the export.
+ 
+ ## 5.5 Resource guard
+ 
+diff --git a/skills/sdrf-contribute/SKILL.md b/skills/sdrf-contribute/SKILL.md
+index 5d2745d..b175be7 100644
+--- a/skills/sdrf-contribute/SKILL.md
++++ b/skills/sdrf-contribute/SKILL.md
+@@ -90,13 +90,11 @@ audit instead of repeating it, and confirm the user chose `fix` or `reannotate`.
+ 
+ Before contributing, the SDRF must pass validation:
+ 
+-1. **Suggest programmatic validation** — run once per declared `comment[sdrf template]`, each against the rows that declare it; every run must pass:
++1. **Validate the final file with its declared templates together.** Pass one `-t` per template in a single call so that overrides apply. This example assumes the file declares `ms-proteomics` and `human`.
+    ```bash
+-   pip install sdrf-pipelines
+-   parse_sdrf validate-sdrf --sdrf_file datasets/{PXD}/{PXD}.sdrf.tsv --template ms-proteomics
+-   # repeat --template <organism/experiment template> for each declared template
++   parse_sdrf validate-sdrf -s datasets/{PXD}/{PXD}.sdrf.tsv -t ms-proteomics -t human
+    ```
+-   The target repo's CI **SDRF review gate** also checks coordinate collisions and ragged rows on every changed file — reproduce those locally before pushing.
++   Run the target repository's **SDRF review gate** separately before pushing. It also checks coordinate collisions and ragged rows. If a heuristic disagrees with the documented design, record both results and the supporting evidence. Resolve the discrepancy before claiming a clean review.
+ 
+    **Zero-deletion & 2-dot upstream diff guard (mandatory before push and PR):**
+    1. Stage only your target dataset folder (`git add datasets/{PXD}/`, never `git add -A`), then run `git diff --cached --name-status` and confirm every line is `A` for a new file (or `M` only on the audited file in an explicit update) — abort if any `D`/`R` or unrelated dataset path appears.
+@@ -258,8 +256,12 @@ else
+ **Rows**: {row_count} | **Columns**: {col_count}
+ **Factor values**: {factor_description}
+ 
++### Evidence
++{Key sample and run mappings, sources for disputed settings, and any limitations or CI dependencies}
++
+ ### Validation
+-- [ ] Validated with `parse_sdrf validate-sdrf` (per declared template)
++- [ ] Validated with `parse_sdrf validate-sdrf` (all declared templates together)
++- [ ] Passed the repository SDRF review gate
+ - [ ] Ontology terms verified via OLS
+ - [ ] Coordinate rows unique; no ragged rows
+ - [ ] Clean 2-dot diff against `upstream/main` (`datasets/{PXD}/` only, zero deletions)
